@@ -123,6 +123,16 @@ export default defineNuxtConfig({
     compatibilityVersion: 4,
   },
 
+  hooks: {
+    // Don't emit <link rel="prefetch"> for every async chunk in the entry
+    // HTML; those low-priority fetches compete with boot-critical requests.
+    "build:manifest": (manifest) => {
+      for (const key in manifest) {
+        manifest[key].prefetch = false;
+      }
+    },
+  },
+
   compatibilityDate: "2026-04-08",
 
   vite: {
