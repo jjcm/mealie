@@ -142,7 +142,9 @@ export default defineNuxtConfig({
           // Merge the dozens of tiny per-component library chunks into one
           // request so the SPA boot is not a long HTTP/1.1 request queue.
           manualChunks(id) {
-            if (id.includes("node_modules/vuetify")) {
+            // Locale data stays out of the merged chunk so each language
+            // bundle carries only its own strings.
+            if (id.includes("node_modules/vuetify") && !/[\\/]lib[\\/]locale[\\/](?!adapters)/.test(id)) {
               return "vuetify";
             }
           },
