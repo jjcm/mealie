@@ -1,5 +1,6 @@
 import html
 import json
+import mimetypes
 import pathlib
 from dataclasses import dataclass
 from typing import Any
@@ -32,13 +33,7 @@ class MetaTag:
 
 class SPAStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
-        try:
-            response = await super().get_response(path, scope)
-        except HTTPException as ex:
-            if ex.status_code == 404:
-                response = await super().get_response("index.html", scope)
-            else:
-                raise ex
+        response = await self._get_response_preferring_precompressed(path, scope)
 
         # StaticFiles(html=True) serves 404.html (which IS the SPA shell) with
         # status_code=404 for any unknown path, without raising HTTPException.
@@ -56,6 +51,46 @@ class SPAStaticFiles(StaticFiles):
             response.headers["Cache-Control"] = "no-cache"
 
         return response
+
+    async def _get_response_preferring_precompressed(self, path: str, scope):
+        """Serve a build-time compressed sibling (asset.br / asset.gz) when the client accepts it.
+
+        The frontend build emits precompressed copies next to each static asset; serving
+        them directly gives denser (brotli) payloads than runtime gzip at zero CPU cost.
+        """
+        accept_encoding = ""
+        for name, value in scope.get("headers", []):
+            if name == b"accept-encoding":
+                accept_encoding = value.decode("latin-1")
+                break
+
+        if path not in (".", "index.html") and not path.endswith((".br", ".gz")):
+            media_type, _ = mimetypes.guess_type(path)
+            for encoding, extension in (("br", ".br"), ("gzip", ".gz")):
+                if encoding not in accept_encoding:
+                    continue
+                _, stat_result = self.lookup_path(path + extension)
+                if stat_result is None:
+                    continue
+                try:
+                    response = await super().get_response(path + extension, scope)
+                except HTTPException:
+                    break
+                response.headers["Content-Encoding"] = encoding
+                response.headers["Vary"] = "Accept-Encoding"
+                if media_type:
+                    response.headers["Content-Type"] = media_type
+                return response
+
+        return await self._get_uncompressed_response(path, scope)
+
+    async def _get_uncompressed_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as ex:
+            if ex.status_code == 404:
+                return await super().get_response("index.html", scope)
+            raise ex
 
 
 __app_settings = get_app_settings()

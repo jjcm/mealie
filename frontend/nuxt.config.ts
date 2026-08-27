@@ -127,6 +127,9 @@ export default defineNuxtConfig({
 
   nitro: {
     baseURL: process.env.SUB_PATH || "",
+    // Emit .gz/.br siblings for static assets so the production server can
+    // serve precompressed responses instead of compressing on every request.
+    compressPublicAssets: { gzip: true, brotli: true },
   },
 
   // eslint rules
