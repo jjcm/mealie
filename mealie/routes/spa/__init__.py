@@ -1,5 +1,6 @@
 import html
 import json
+import mimetypes
 import pathlib
 from dataclasses import dataclass
 from typing import Any
@@ -32,13 +33,7 @@ class MetaTag:
 
 class SPAStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
-        try:
-            response = await super().get_response(path, scope)
-        except HTTPException as ex:
-            if ex.status_code == 404:
-                response = await super().get_response("index.html", scope)
-            else:
-                raise ex
+        response = await self._get_response_preferring_precompressed(path, scope)
 
         # StaticFiles(html=True) serves 404.html (which IS the SPA shell) with
         # status_code=404 for any unknown path, without raising HTTPException.
@@ -56,6 +51,46 @@ class SPAStaticFiles(StaticFiles):
             response.headers["Cache-Control"] = "no-cache"
 
         return response
+
+    async def _get_response_preferring_precompressed(self, path: str, scope):
+        """Serve a build-time compressed sibling (asset.br / asset.gz) when the client accepts it.
+
+        The frontend build emits precompressed copies next to each static asset; serving
+        them directly gives denser (brotli) payloads than runtime gzip at zero CPU cost.
+        """
+        accept_encoding = ""
+        for name, value in scope.get("headers", []):
+            if name == b"accept-encoding":
+                accept_encoding = value.decode("latin-1")
+                break
+
+        if path not in (".", "index.html") and not path.endswith((".br", ".gz")):
+            media_type, _ = mimetypes.guess_type(path)
+            for encoding, extension in (("br", ".br"), ("gzip", ".gz")):
+                if encoding not in accept_encoding:
+                    continue
+                _, stat_result = self.lookup_path(path + extension)
+                if stat_result is None:
+                    continue
+                try:
+                    response = await super().get_response(path + extension, scope)
+                except HTTPException:
+                    break
+                response.headers["Content-Encoding"] = encoding
+                response.headers["Vary"] = "Accept-Encoding"
+                if media_type:
+                    response.headers["Content-Type"] = media_type
+                return response
+
+        return await self._get_uncompressed_response(path, scope)
+
+    async def _get_uncompressed_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as ex:
+            if ex.status_code == 404:
+                return await super().get_response("index.html", scope)
+            raise ex
 
 
 __app_settings = get_app_settings()
@@ -192,6 +227,31 @@ def response_404():
     return Response(__contents, media_type="text/html", status_code=404)
 
 
+def serve_login_with_boot_data(session: Session = Depends(generate_session)):
+    """Serve the login shell with boot-critical API data inlined into the document.
+
+    The SPA blocks its first render on `/api/app/about`, the theme endpoint, and
+    `/api/app/about/startup-info`; inlining those payloads removes three request
+    round trips from the first-paint critical path for signed-out visitors.
+    """
+    from mealie.routes.app.app_about import get_app_info, get_app_theme, get_startup_info
+
+    try:
+        boot_data = {
+            "appInfo": jsonable_encoder(get_app_info(session), by_alias=True),
+            "theme": jsonable_encoder(get_app_theme(Response()), by_alias=True),
+            "startupInfo": jsonable_encoder(get_startup_info(session), by_alias=True),
+        }
+        # Escape "</" so payload content can never close the script tag early.
+        boot_json = json.dumps(boot_data).replace("</", "<\\/")
+        script = f"<script>window.__MEALIE_BOOT__={boot_json}</script>"
+        contents = __contents.replace("</head>", script + "\n</head>", 1)
+    except Exception:
+        contents = __contents
+
+    return Response(contents, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
 def serve_recipe_with_meta_public(
     group_slug: str,
     recipe_slug: str,
@@ -258,6 +318,8 @@ def mount_spa(app: FastAPI):
     global __contents
     __contents = pathlib.Path(__app_settings.STATIC_FILES).joinpath("index.html").read_text()
 
+    app.get("/login", include_in_schema=False)(serve_login_with_boot_data)
+    app.get("/login/", include_in_schema=False)(serve_login_with_boot_data)
     app.get("/g/{group_slug}/r/{recipe_slug}", include_in_schema=False)(serve_recipe_with_meta)
     app.get("/g/{group_slug}/shared/r/{token_id}", include_in_schema=False)(serve_shared_recipe_with_meta)
     app.get("/manifest.webmanifest", include_in_schema=False)(serve_manifest)

@@ -127,6 +127,57 @@ export default defineNuxtConfig({
 
   nitro: {
     baseURL: process.env.SUB_PATH || "",
+    // Emit .gz/.br siblings for static assets so the production server can
+    // serve precompressed responses instead of compressing on every request.
+    compressPublicAssets: { gzip: true, brotli: true },
+  },
+
+  vite: {
+    build: {
+      rollupOptions: {
+        output: {
+          // Merge the dozens of tiny per-component library chunks into one
+          // request so the SPA boot is not a long HTTP/1.1 request queue.
+          manualChunks(id) {
+            if (id.includes("node_modules/vuetify")) {
+              // Locale data stays out of the merged chunks so each language
+              // bundle carries only its own strings.
+              if (/[\\/]lib[\\/]locale[\\/](?!adapters)/.test(id)) {
+                return undefined;
+              }
+              // Components the boot shell renders ride the boot chunk; the
+              // rest of the component library loads on demand.
+              const bootComponents
+                = /[\\/]lib[\\/]components[\\/](VAlert|VApp|VAvatar|VBanner|VBtn|VCard|VCheckbox|VCounter|VDivider|VField|VForm|VGrid|VIcon|VImg|VInput|VLabel|VMain|VMessages|VOverlay|VProgressCircular|VProgressLinear|VSelectionControl|VSheet|VTextField|VToolbar|VTooltip|transitions)[\\/]/;
+              if (/[\\/]lib[\\/]components[\\/]/.test(id) && !bootComponents.test(id)) {
+                return "vuetify-components";
+              }
+              return "vuetify";
+            }
+            // The boot import chain resolves these small modules one round
+            // trip at a time (layout -> page -> i18n setup -> messages).
+            // Grouping them into one chunk collapses those waves.
+            if (
+              /[\\/]app[\\/](pages[\\/]login\.vue|layouts[\\/]blank\.vue|i18n\.config\.ts|lang[\\/]locales[\\/]en-US\.ts|lang[\\/]messages[\\/]en-US\.json|components[\\/]global[\\/](AppButtonCopy|AppLogo)\.vue|components[\\/]Layout[\\/]LayoutParts[\\/]TheSnackbar\.vue)/.test(
+                id,
+              )
+            ) {
+              return "boot-tail";
+            }
+          },
+        },
+      },
+    },
+  },
+
+  hooks: {
+    // Don't emit <link rel="prefetch"> for every async chunk in the entry
+    // HTML; those low-priority fetches compete with boot-critical requests.
+    "build:manifest": (manifest) => {
+      for (const key in manifest) {
+        manifest[key].prefetch = false;
+      }
+    },
   },
 
   // eslint rules

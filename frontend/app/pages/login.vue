@@ -256,11 +256,12 @@ const form = reactive({
 });
 
 useAsyncData(useAsyncKey(), async () => {
-  const data = await $axios.get<AppStartupInfo>("/api/app/about/startup-info");
-  isDemo.value = data.data.isDemo;
-  isFirstLogin.value = data.data.isFirstLogin;
+  const startupInfo
+    = useBootData().startupInfo ?? (await $axios.get<AppStartupInfo>("/api/app/about/startup-info")).data;
+  isDemo.value = startupInfo.isDemo;
+  isFirstLogin.value = startupInfo.isFirstLogin;
 
-  if (data.data.isFirstLogin) {
+  if (startupInfo.isFirstLogin) {
     form.email = "changeme@example.com";
     form.password = "MyPassword";
   }

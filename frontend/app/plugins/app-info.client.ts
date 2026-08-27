@@ -3,7 +3,7 @@ import type { AppInfo } from "~/lib/api/types/admin";
 
 export default defineNuxtPlugin({
   async setup() {
-    const { data } = await axios.get<AppInfo>("/api/app/about");
+    const data = useBootData().appInfo ?? (await axios.get<AppInfo>("/api/app/about")).data;
 
     return {
       provide: {
