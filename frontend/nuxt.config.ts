@@ -142,9 +142,19 @@ export default defineNuxtConfig({
           // Merge the dozens of tiny per-component library chunks into one
           // request so the SPA boot is not a long HTTP/1.1 request queue.
           manualChunks(id) {
-            // Locale data stays out of the merged chunk so each language
-            // bundle carries only its own strings.
-            if (id.includes("node_modules/vuetify") && !/[\\/]lib[\\/]locale[\\/](?!adapters)/.test(id)) {
+            if (id.includes("node_modules/vuetify")) {
+              // Locale data stays out of the merged chunks so each language
+              // bundle carries only its own strings.
+              if (/[\\/]lib[\\/]locale[\\/](?!adapters)/.test(id)) {
+                return undefined;
+              }
+              // Components the boot shell renders ride the boot chunk; the
+              // rest of the component library loads on demand.
+              const bootComponents
+                = /[\\/]lib[\\/]components[\\/](VAlert|VApp|VAvatar|VBanner|VBtn|VCard|VCheckbox|VCounter|VDivider|VField|VForm|VGrid|VIcon|VImg|VInput|VLabel|VMain|VMessages|VOverlay|VProgressCircular|VProgressLinear|VSelectionControl|VSheet|VTextField|VToolbar|VTooltip|transitions)[\\/]/;
+              if (/[\\/]lib[\\/]components[\\/]/.test(id) && !bootComponents.test(id)) {
+                return "vuetify-components";
+              }
               return "vuetify";
             }
             // The boot import chain resolves these small modules one round
