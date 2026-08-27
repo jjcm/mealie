@@ -125,6 +125,22 @@ export default defineNuxtConfig({
 
   compatibilityDate: "2026-04-08",
 
+  vite: {
+    build: {
+      rollupOptions: {
+        output: {
+          // Merge the dozens of tiny per-component library chunks into one
+          // request so the SPA boot is not a long HTTP/1.1 request queue.
+          manualChunks(id) {
+            if (id.includes("node_modules/vuetify")) {
+              return "vuetify";
+            }
+          },
+        },
+      },
+    },
+  },
+
   nitro: {
     baseURL: process.env.SUB_PATH || "",
     // Emit .gz/.br siblings for static assets so the production server can
