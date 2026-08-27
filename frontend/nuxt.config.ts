@@ -123,17 +123,14 @@ export default defineNuxtConfig({
     compatibilityVersion: 4,
   },
 
-  hooks: {
-    // Don't emit <link rel="prefetch"> for every async chunk in the entry
-    // HTML; those low-priority fetches compete with boot-critical requests.
-    "build:manifest": (manifest) => {
-      for (const key in manifest) {
-        manifest[key].prefetch = false;
-      }
-    },
-  },
-
   compatibilityDate: "2026-04-08",
+
+  nitro: {
+    baseURL: process.env.SUB_PATH || "",
+    // Emit .gz/.br siblings for static assets so the production server can
+    // serve precompressed responses instead of compressing on every request.
+    compressPublicAssets: { gzip: true, brotli: true },
+  },
 
   vite: {
     build: {
@@ -173,11 +170,14 @@ export default defineNuxtConfig({
     },
   },
 
-  nitro: {
-    baseURL: process.env.SUB_PATH || "",
-    // Emit .gz/.br siblings for static assets so the production server can
-    // serve precompressed responses instead of compressing on every request.
-    compressPublicAssets: { gzip: true, brotli: true },
+  hooks: {
+    // Don't emit <link rel="prefetch"> for every async chunk in the entry
+    // HTML; those low-priority fetches compete with boot-critical requests.
+    "build:manifest": (manifest) => {
+      for (const key in manifest) {
+        manifest[key].prefetch = false;
+      }
+    },
   },
 
   // eslint rules
