@@ -147,6 +147,16 @@ export default defineNuxtConfig({
             if (id.includes("node_modules/vuetify") && !/[\\/]lib[\\/]locale[\\/](?!adapters)/.test(id)) {
               return "vuetify";
             }
+            // The boot import chain resolves these small modules one round
+            // trip at a time (layout -> page -> i18n setup -> messages).
+            // Grouping them into one chunk collapses those waves.
+            if (
+              /[\\/]app[\\/](pages[\\/]login\.vue|layouts[\\/]blank\.vue|i18n\.config\.ts|lang[\\/]locales[\\/]en-US\.ts|lang[\\/]messages[\\/]en-US\.json|components[\\/]global[\\/](AppButtonCopy|AppLogo)\.vue|components[\\/]Layout[\\/]LayoutParts[\\/]TheSnackbar\.vue)/.test(
+                id,
+              )
+            ) {
+              return "boot-tail";
+            }
           },
         },
       },
