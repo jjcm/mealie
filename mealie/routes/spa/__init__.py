@@ -227,6 +227,31 @@ def response_404():
     return Response(__contents, media_type="text/html", status_code=404)
 
 
+def serve_login_with_boot_data(session: Session = Depends(generate_session)):
+    """Serve the login shell with boot-critical API data inlined into the document.
+
+    The SPA blocks its first render on `/api/app/about`, the theme endpoint, and
+    `/api/app/about/startup-info`; inlining those payloads removes three request
+    round trips from the first-paint critical path for signed-out visitors.
+    """
+    from mealie.routes.app.app_about import get_app_info, get_app_theme, get_startup_info
+
+    try:
+        boot_data = {
+            "appInfo": jsonable_encoder(get_app_info(session), by_alias=True),
+            "theme": jsonable_encoder(get_app_theme(Response()), by_alias=True),
+            "startupInfo": jsonable_encoder(get_startup_info(session), by_alias=True),
+        }
+        # Escape "</" so payload content can never close the script tag early.
+        boot_json = json.dumps(boot_data).replace("</", "<\\/")
+        script = f"<script>window.__MEALIE_BOOT__={boot_json}</script>"
+        contents = __contents.replace("</head>", script + "\n</head>", 1)
+    except Exception:
+        contents = __contents
+
+    return Response(contents, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
 def serve_recipe_with_meta_public(
     group_slug: str,
     recipe_slug: str,
@@ -293,6 +318,8 @@ def mount_spa(app: FastAPI):
     global __contents
     __contents = pathlib.Path(__app_settings.STATIC_FILES).joinpath("index.html").read_text()
 
+    app.get("/login", include_in_schema=False)(serve_login_with_boot_data)
+    app.get("/login/", include_in_schema=False)(serve_login_with_boot_data)
     app.get("/g/{group_slug}/r/{recipe_slug}", include_in_schema=False)(serve_recipe_with_meta)
     app.get("/g/{group_slug}/shared/r/{token_id}", include_in_schema=False)(serve_shared_recipe_with_meta)
     app.get("/manifest.webmanifest", include_in_schema=False)(serve_manifest)

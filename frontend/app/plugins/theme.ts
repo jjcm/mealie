@@ -18,6 +18,11 @@ export interface ThemeConfig {
 let __cachedTheme: ThemeConfig | undefined;
 
 async function fetchTheme(): Promise<ThemeConfig | undefined> {
+  const inlined = useBootData().theme;
+  if (inlined) {
+    return inlined as ThemeConfig;
+  }
+
   const route = "/api/app/about/theme";
 
   try {
